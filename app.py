@@ -1,19 +1,21 @@
 
-import pickle
-from pathlib import Path
-
+import joblib
 import pandas as pd
 import streamlit as st
 
-from src.preprocess import load_data, preprocess_data, split_data
+from src.pipeline import (
+    FEATURES,
+    MODEL_PATH,
+    TARGET,
+    build_pipeline,
+    load_dataset,
+    production_band,
+)
 
 
 # =========================================================
 # CONFIGURATION
 # =========================================================
-
-BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "model" / "model.pkl"
 
 st.set_page_config(
     page_title="Coal Analytics | Production Predictor",
@@ -308,36 +310,29 @@ st.markdown(
 # MODEL AND DATA LOADING
 # =========================================================
 
+@st.cache_data
+def load_reference_data():
+    return load_dataset()
+
+
 @st.cache_resource
 def load_model():
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            f"Model file not found: {MODEL_PATH}"
-        )
-
-    with MODEL_PATH.open("rb") as file:
-        return pickle.load(file)
-
-
-@st.cache_data
-def load_training_columns():
-    df = load_data()
-    df = preprocess_data(df)
-    X, _ = split_data(df)
-
-    return X.columns.tolist()
+    """Use the saved model, or train one on first run (takes a few seconds)."""
+    if MODEL_PATH.exists():
+        return joblib.load(MODEL_PATH)
+    df = load_reference_data()
+    return build_pipeline().fit(df[FEATURES], df[TARGET])
 
 
 try:
+    reference = load_reference_data()
     model = load_model()
-    training_columns = load_training_columns()
-
-except Exception:
-    st.error(
-        "The application could not load its model or training data. "
-        "Check the model path and preprocessing configuration."
-    )
+except Exception as error:
+    st.error(f"The application could not load its model or data: {error}")
     st.stop()
+
+Q50 = float(reference[TARGET].quantile(0.5))
+Q75 = float(reference[TARGET].quantile(0.75))
 
 
 # =========================================================
@@ -362,8 +357,8 @@ with st.sidebar:
     st.markdown(
         """
         - State / Union Territory
-        - Coal or lignite classification
-        - Ownership category
+        - Coal or lignite, mine type
+        - Ownership category and operating company
         - Latitude and longitude
         """
     )
@@ -421,10 +416,9 @@ with st.form("prediction_form"):
     col1, col2 = st.columns(2, gap="large")
 
     with col1:
-        state = st.text_input(
+        state = st.selectbox(
             "State / Union Territory",
-            placeholder="e.g. Maharashtra",
-            help="Enter a state name consistent with the training dataset.",
+            sorted(reference["state"].unique()),
         )
 
         coal_type = st.selectbox(
@@ -434,7 +428,18 @@ with st.form("prediction_form"):
 
         ownership = st.selectbox(
             "Ownership Type",
-            ["Govt Owned", "Private"],
+            ["Central Govt", "State Govt", "Private"],
+        )
+
+        mine_type = st.selectbox(
+            "Mine Type",
+            ["OC", "UG", "Mixed"],
+            format_func={"OC": "Opencast", "UG": "Underground", "Mixed": "Mixed"}.get,
+        )
+
+        owner = st.selectbox(
+            "Operating Company",
+            sorted(reference["owner"].unique()),
         )
 
     with col2:
@@ -442,7 +447,7 @@ with st.form("prediction_form"):
             "Latitude",
             min_value=-90.0,
             max_value=90.0,
-            value=20.0,
+            value=23.7,
             step=0.0001,
             format="%.4f",
         )
@@ -451,7 +456,7 @@ with st.form("prediction_form"):
             "Longitude",
             min_value=-180.0,
             max_value=180.0,
-            value=78.0,
+            value=85.6,
             step=0.0001,
             format="%.4f",
         )
@@ -471,66 +476,38 @@ with st.form("prediction_form"):
 # =========================================================
 
 if submitted:
-    if not state.strip():
+    if not state:
         st.warning(
             "Please enter a State / Union Territory before continuing."
         )
 
     else:
         try:
-            # Keep the column names consistent with the training data.
             input_data = pd.DataFrame(
                 [
                     {
-                        "State/UT Name": state.strip(),
-                        "Coal/Lignite": coal_type,
-                        "Govt Owned/Private": ownership,
-                        "Latitude ": latitude,
-                        "Longitude ": longitude,
+                        "state": state,
+                        "resource": coal_type,
+                        "ownership": ownership,
+                        "mine_type": mine_type,
+                        "owner": owner,
+                        "latitude": latitude,
+                        "longitude": longitude,
                     }
                 ]
             )
 
-            # One-hot encode categorical features.
-            input_encoded = pd.get_dummies(input_data)
+            production = float(model.predict(input_data)[0])
 
-            # Match the exact training feature structure.
-            input_encoded = input_encoded.reindex(
-                columns=training_columns,
-                fill_value=0,
-            )
-
-            # Predict using the loaded model.
-            prediction = float(model.predict(input_encoded)[0])
-
-            if not pd.notna(prediction):
+            if not pd.notna(production):
                 raise ValueError("The model returned an invalid prediction.")
 
-            # IMPORTANT:
-            # Do not multiply by 45 unless this is the documented
-            # inverse transformation used during model training.
-            production = prediction
-
-            # These thresholds are examples. Adjust them to match
-            # the actual target unit and project requirements.
-            if production < 10:
-                production_level = "Low"
-                interpretation = (
-                    "The predicted value falls within the low "
-                    "production band configured for this application."
-                )
-            elif production < 25:
-                production_level = "Medium"
-                interpretation = (
-                    "The predicted value falls within the medium "
-                    "production band configured for this application."
-                )
-            else:
-                production_level = "High"
-                interpretation = (
-                    "The predicted value falls within the high "
-                    "production band configured for this application."
-                )
+            production_level = production_band(production, Q50, Q75)
+            interpretation = {
+                "Low": f"Below the dataset median of {Q50:.2f} MT per year.",
+                "Medium": f"Between the dataset median ({Q50:.2f} MT) and upper quartile ({Q75:.2f} MT).",
+                "High": f"In the top quarter of Indian mines (above {Q75:.2f} MT per year).",
+            }[production_level]
 
             st.divider()
 
@@ -560,10 +537,10 @@ if submitted:
                             PREDICTED PRODUCTION
                         </div>
                         <div class="result-value">
-                            {production:,.2f}
+                            {production:,.2f} MT
                         </div>
                         <div class="result-note">
-                            Model output in the target's training unit
+                            Million tonnes per year
                         </div>
                     </div>
                     """,
@@ -581,7 +558,7 @@ if submitted:
                             {production_level}
                         </div>
                         <div class="result-note">
-                            Based on the configured thresholds
+                            Relative to all mines in the dataset
                         </div>
                     </div>
                     """,
@@ -597,7 +574,7 @@ if submitted:
             summary_col1, summary_col2, summary_col3 = st.columns(3)
 
             with summary_col1:
-                st.metric("State / UT", state.strip())
+                st.metric("State / UT", state)
 
             with summary_col2:
                 st.metric("Resource", coal_type)
@@ -634,12 +611,14 @@ if submitted:
             report = pd.DataFrame(
                 [
                     {
-                        "State/UT Name": state.strip(),
+                        "State/UT Name": state,
                         "Coal/Lignite": coal_type,
                         "Ownership": ownership,
+                        "Mine Type": mine_type,
+                        "Operating Company": owner,
                         "Latitude": latitude,
                         "Longitude": longitude,
-                        "Predicted Production": production,
+                        "Predicted Production (MT)": round(production, 3),
                         "Production Category": production_level,
                     }
                 ]

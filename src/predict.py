@@ -1,19 +1,36 @@
-import pickle
-from preprocess import load_data, preprocess_data, split_data
+"""Predict one mine's production from the command line.
 
-# Load model
-model = pickle.load(open("model/model.pkl", "rb"))
+    python -m src.predict --state Jharkhand --resource Coal --ownership "Central Govt" \
+        --mine-type OC --owner CCL --lat 23.7 --lon 85.6
+"""
+from __future__ import annotations
 
-# Load and preprocess data
-df = load_data()
-df = preprocess_data(df)
+import argparse
 
-X, y = split_data(df)
+import joblib
+import pandas as pd
 
-# Take one sample from dataset
-sample = X.iloc[0].values.reshape(1, -1)
+from src.pipeline import MODEL_PATH
 
-# Predict
-result = model.predict(sample)
 
-print("Prediction:", result) 
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--state", required=True)
+    p.add_argument("--resource", choices=["Coal", "Lignite"], default="Coal")
+    p.add_argument("--ownership", choices=["Central Govt", "State Govt", "Private"], default="Central Govt")
+    p.add_argument("--mine-type", choices=["OC", "UG", "Mixed"], default="OC")
+    p.add_argument("--owner", default="")
+    p.add_argument("--lat", type=float, required=True)
+    p.add_argument("--lon", type=float, required=True)
+    a = p.parse_args()
+
+    row = pd.DataFrame([{
+        "state": a.state, "resource": a.resource, "ownership": a.ownership,
+        "mine_type": a.mine_type, "owner": a.owner, "latitude": a.lat, "longitude": a.lon,
+    }])
+    model = joblib.load(MODEL_PATH)
+    print(f"Predicted production: {model.predict(row)[0]:.3f} MT")
+
+
+if __name__ == "__main__":
+    main()

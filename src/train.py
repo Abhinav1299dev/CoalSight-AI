@@ -1,84 +1,57 @@
+"""Train the model, report cross-validated metrics and save both.
+
+    python -m src.train
+"""
+from __future__ import annotations
+
+import json
+
+import joblib
 import numpy as np
-import pickle
-from sklearn.model_selection import train_test_split, RandomizedSearchCV
-from sklearn.ensemble import RandomForestRegressor
-from preprocess import load_data, preprocess_data, split_data
+from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.model_selection import KFold, cross_validate, train_test_split
 
-# Load + preprocess
-df = load_data()
-df = preprocess_data(df)
+from src.pipeline import FEATURES, METRICS_PATH, MODEL_PATH, TARGET, build_pipeline, load_dataset
 
-# Split
-X, y = split_data(df)
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.3, random_state=0
-)
+def main() -> dict:
+    df = load_dataset()
+    X, y = df[FEATURES], df[TARGET]
 
-# Hyperparameters
-n_estimators = [int(x) for x in np.linspace(100, 1200, 12)]
-max_features = ['auto', 'sqrt']
-max_depth = [int(x) for x in np.linspace(5, 30, 6)]
-min_samples_split = [2, 5, 10, 15, 100]
-min_samples_leaf = [1, 2, 5, 10]
+    cv = cross_validate(
+        build_pipeline(),
+        X,
+        y,
+        cv=KFold(n_splits=5, shuffle=True, random_state=42),
+        scoring=("r2", "neg_mean_absolute_error"),
+    )
 
-random_grid = {
-    'n_estimators': n_estimators,
-    'max_features': max_features,
-    'max_depth': max_depth,
-    'min_samples_split': min_samples_split,
-    'min_samples_leaf': min_samples_leaf
-}
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    model = build_pipeline().fit(X_train, y_train)
+    pred = model.predict(X_test)
 
-# Model
-rf = RandomForestRegressor()
+    metrics = {
+        "rows": int(len(df)),
+        "cv_r2_mean": round(float(np.mean(cv["test_r2"])), 3),
+        "cv_r2_std": round(float(np.std(cv["test_r2"])), 3),
+        "cv_mae_mt": round(float(-np.mean(cv["test_neg_mean_absolute_error"])), 3),
+        "holdout_r2": round(float(r2_score(y_test, pred)), 3),
+        "holdout_r2_log": round(float(r2_score(np.log1p(y_test), np.log1p(np.clip(pred, 0, None)))), 3),
+        "holdout_mae_mt": round(float(mean_absolute_error(y_test, pred)), 3),
+        "baseline_mae_mt": round(float(mean_absolute_error(y_test, np.full(len(y_test), y_train.median()))), 3),
+        "production_q50": round(float(y.quantile(0.5)), 3),
+        "production_q75": round(float(y.quantile(0.75)), 3),
+    }
 
-rf_random = RandomizedSearchCV(
-    estimator=rf,
-    param_distributions=random_grid,
-    scoring='neg_mean_squared_error',
-    n_iter=10,
-    cv=5,
-    verbose=2,
-    random_state=42,
-    n_jobs=-1
-)
+    final = build_pipeline().fit(X, y)  # ship a model trained on all rows
+    MODEL_PATH.parent.mkdir(exist_ok=True)
+    joblib.dump(final, MODEL_PATH)
+    METRICS_PATH.write_text(json.dumps(metrics, indent=2))
 
-# Train
-rf_random.fit(X_train, y_train)
+    print(json.dumps(metrics, indent=2))
+    print(f"Saved model to {MODEL_PATH}")
+    return metrics
 
-# Save model
-pickle.dump(rf_random, open("model/model.pkl", "wb"))
 
-print("✅ Model trained and saved!") 
-
-# -------------------------------
-# 👉 ADD ROC CURVE CODE BELOW
-# -------------------------------
-
-from sklearn.metrics import roc_curve, auc
-import matplotlib.pyplot as plt
-
-# Predict probabilities (IMPORTANT)
-y_probs = rf_random.predict_proba(X_test)[:, 1]
-
-# Compute ROC
-fpr, tpr, thresholds = roc_curve(y_test, y_probs)
-
-# Compute AUC
-roc_auc = auc(fpr, tpr)
-
-# Plot ROC curve
-plt.figure()
-plt.plot(fpr, tpr, label=f'Random Forest (AUC = {roc_auc:.3f})')
-plt.plot([0, 1], [0, 1], linestyle='--')
-
-plt.xlabel('False Positive Rate')
-plt.ylabel('True Positive Rate')
-plt.title('ROC Curve')
-plt.legend(loc='lower right')
-
-# Save figure
-plt.savefig("roc_curve.png", dpi=300, bbox_inches='tight')
-
-print("ROC curve saveed as roc_curve.png")
+if __name__ == "__main__":
+    main()
