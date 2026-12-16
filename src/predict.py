@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 
 import joblib
 import pandas as pd
@@ -13,7 +15,7 @@ import pandas as pd
 from src.pipeline import MODEL_PATH
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, model_path: Path = MODEL_PATH) -> float:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state", required=True)
     p.add_argument("--resource", choices=["Coal", "Lignite"], default="Coal")
@@ -22,14 +24,19 @@ def main() -> None:
     p.add_argument("--owner", default="")
     p.add_argument("--lat", type=float, required=True)
     p.add_argument("--lon", type=float, required=True)
-    a = p.parse_args()
+    a = p.parse_args(argv)
+
+    if not model_path.is_file():
+        sys.exit(f"No trained model at {model_path}. Run `python -m src.train` first.")
 
     row = pd.DataFrame([{
         "state": a.state, "resource": a.resource, "ownership": a.ownership,
         "mine_type": a.mine_type, "owner": a.owner, "latitude": a.lat, "longitude": a.lon,
     }])
-    model = joblib.load(MODEL_PATH)
-    print(f"Predicted production: {model.predict(row)[0]:.3f} MT")
+    model = joblib.load(model_path)
+    prediction = float(model.predict(row)[0])
+    print(f"Predicted production: {prediction:.3f} MT")
+    return prediction
 
 
 if __name__ == "__main__":
