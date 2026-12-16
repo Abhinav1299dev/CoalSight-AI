@@ -43,6 +43,7 @@ Choices worth noting:
 - **No mine name feature.** It is unique per row and would only memorise the training set.
 - **Unknown categories are safe.** `handle_unknown="ignore"` means an unseen state or operator still gets a prediction.
 - **Bands come from the data.** "Low / Medium / High" are the dataset's median and upper quartile, not fixed guesses.
+- **Extrapolation is flagged.** The app warns when the coordinates fall outside the area covered by the training mines.
 
 ## Run it
 
@@ -63,7 +64,7 @@ Other commands:
 ```bash
 python -m src.evaluate       # hold-out metrics and plots in reports/
 python -m src.predict --state Jharkhand --owner CCL --mine-type OC --lat 23.7 --lon 85.6
-python -m pytest -q          # 11 tests, including a headless run of the Streamlit app
+python -m pytest -q          # 15 tests, including headless runs of the Streamlit app
 ```
 
 ## Project structure
@@ -76,14 +77,22 @@ CoalSight-AI/
 │   ├── train.py            Cross-validation, hold-out metrics, saves model
 │   ├── evaluate.py         Plots: actual vs predicted, residuals
 │   └── predict.py          Command-line prediction
-├── tests/                  Pipeline and app tests (pytest)
+├── tests/                  Pipeline, CLI and app tests (pytest)
 ├── data/                   Coal mines and state reserves CSVs
-└── .github/workflows/      CI: tests and training on every push
+├── screenshots/            App screenshot used in this README
+└── .github/workflows/      CI: tests and training on Python 3.11 and 3.12
 ```
 
 ## Data
 
-Public dataset of Indian coal and lignite mines: state, mine, operator, ownership (central government, state government, private), mine type (opencast, underground, mixed), coordinates and annual production.
+Public dataset of Indian coal and lignite mines: state, mine, operator, ownership (central government, state government, private), mine type (opencast, underground, mixed), coordinates and annual production. 459 rows covering 12 states and 36 operators. `data/Coal Reserves State wise million tonnes.csv` (proved, indicated and inferred reserves by state) is included for reference but is not used by the model.
+
+## Limitations
+
+- **Small, single-snapshot dataset.** 459 mines, one production figure each. Cross-validated R² varies a lot between folds (0.27 ± 0.18), so treat any single estimate as rough.
+- **Missing drivers.** Capacity, mine age, depth and reserves per mine are not in the data, and they explain most of the variation in output.
+- **Limited coverage.** Predictions for a state or operator that is not in the data rely on the other features only, and coordinates outside the training area are extrapolation.
+- **Not a forecast.** The model estimates a typical annual output for a mine with these attributes; it does not forecast future production.
 
 ## License
 
