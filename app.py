@@ -1,4 +1,6 @@
 
+import logging
+
 import joblib
 import pandas as pd
 import streamlit as st
@@ -11,6 +13,8 @@ from src.pipeline import (
     load_dataset,
     production_band,
 )
+
+log = logging.getLogger(__name__)
 
 
 # =========================================================
@@ -333,6 +337,8 @@ except Exception as error:
 
 Q50 = float(reference[TARGET].quantile(0.5))
 Q75 = float(reference[TARGET].quantile(0.75))
+LAT_RANGE = (float(reference["latitude"].min()), float(reference["latitude"].max()))
+LON_RANGE = (float(reference["longitude"].min()), float(reference["longitude"].max()))
 
 
 # =========================================================
@@ -523,6 +529,17 @@ if submitted:
                 unsafe_allow_html=True,
             )
 
+            if not (
+                LAT_RANGE[0] <= latitude <= LAT_RANGE[1]
+                and LON_RANGE[0] <= longitude <= LON_RANGE[1]
+            ):
+                st.warning(
+                    "These coordinates are outside the area covered by the training data "
+                    f"(latitude {LAT_RANGE[0]:.1f} to {LAT_RANGE[1]:.1f}, "
+                    f"longitude {LON_RANGE[0]:.1f} to {LON_RANGE[1]:.1f}), "
+                    "so this estimate is an extrapolation and is unlikely to be reliable."
+                )
+
             # -------------------------------------------------
             # RESULT CARDS
             # -------------------------------------------------
@@ -633,6 +650,7 @@ if submitted:
             )
 
         except Exception:
+            log.exception("Prediction failed")
             st.error(
                 "Prediction failed. Verify the input features, "
                 "model file, preprocessing steps and target transformation."
