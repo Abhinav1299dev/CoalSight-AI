@@ -1,12 +1,16 @@
 """Data loading and the model pipeline shared by training, evaluation and the app."""
 from __future__ import annotations
 
+import logging
+import warnings
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.exceptions import InconsistentVersionWarning
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
@@ -33,6 +37,8 @@ RENAME = {
 }
 
 OWNERSHIP_LABELS = {"G": "Central Govt", "SG": "State Govt", "P": "Private"}
+
+log = logging.getLogger(__name__)
 
 
 def load_dataset(path: Path | str = DATA_PATH) -> pd.DataFrame:
@@ -80,6 +86,25 @@ def build_pipeline(n_estimators: int = 400, random_state: int = 42) -> Transform
         func=np.log1p,
         inverse_func=np.expm1,
     )
+
+
+def load_saved_model(path: Path | str = MODEL_PATH) -> TransformedTargetRegressor | None:
+    """Load the model saved by ``src.train``, or return None if it cannot be used.
+
+    A model pickled by a different scikit-learn version may fail to load or,
+    worse, load and behave differently, so a version mismatch is treated the
+    same as a missing file and the caller retrains.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", InconsistentVersionWarning)
+            return joblib.load(path)
+    except Exception as exc:
+        log.warning("Ignoring saved model %s (%s); retrain with `python -m src.train`.", path, exc)
+        return None
 
 
 def production_band(value: float, q50: float, q75: float) -> str:

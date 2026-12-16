@@ -75,3 +75,37 @@ def test_production_band(value, band):
 def test_categoricals_are_strings(df):
     for col in CATEGORICAL:
         assert pd.api.types.is_string_dtype(df[col]) or df[col].dtype == object
+
+
+def test_load_saved_model_round_trip(model, tmp_path):
+    import joblib
+
+    from src.pipeline import load_saved_model
+
+    path = tmp_path / "model.joblib"
+    joblib.dump(model, path)
+    assert load_saved_model(path) is not None
+    assert load_saved_model(tmp_path / "missing.joblib") is None
+
+
+def test_load_saved_model_rejects_unreadable_or_other_version_files(tmp_path, monkeypatch):
+    import warnings
+
+    from sklearn.exceptions import InconsistentVersionWarning
+
+    from src import pipeline
+
+    corrupt = tmp_path / "corrupt.joblib"
+    corrupt.write_bytes(b"not a pickle")
+    assert pipeline.load_saved_model(corrupt) is None
+
+    def load_from_other_version(path):
+        warnings.warn(InconsistentVersionWarning(
+            estimator_name="RandomForestRegressor",
+            current_sklearn_version="1.5.0",
+            original_sklearn_version="1.4.0",
+        ))
+        return object()
+
+    monkeypatch.setattr(pipeline.joblib, "load", load_from_other_version)
+    assert pipeline.load_saved_model(corrupt) is None

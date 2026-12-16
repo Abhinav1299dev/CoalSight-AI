@@ -9,10 +9,9 @@ import argparse
 import sys
 from pathlib import Path
 
-import joblib
 import pandas as pd
 
-from src.pipeline import MODEL_PATH
+from src.pipeline import MODEL_PATH, load_saved_model
 
 
 def main(argv: list[str] | None = None, model_path: Path = MODEL_PATH) -> float:
@@ -26,14 +25,14 @@ def main(argv: list[str] | None = None, model_path: Path = MODEL_PATH) -> float:
     p.add_argument("--lon", type=float, required=True)
     a = p.parse_args(argv)
 
-    if not model_path.is_file():
-        sys.exit(f"No trained model at {model_path}. Run `python -m src.train` first.")
+    model = load_saved_model(model_path)
+    if model is None:
+        sys.exit(f"No usable trained model at {model_path}. Run `python -m src.train` first.")
 
     row = pd.DataFrame([{
         "state": a.state, "resource": a.resource, "ownership": a.ownership,
         "mine_type": a.mine_type, "owner": a.owner, "latitude": a.lat, "longitude": a.lon,
     }])
-    model = joblib.load(model_path)
     prediction = float(model.predict(row)[0])
     print(f"Predicted production: {prediction:.3f} MT")
     return prediction

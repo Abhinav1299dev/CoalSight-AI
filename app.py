@@ -1,7 +1,6 @@
 
 import logging
 
-import joblib
 import pandas as pd
 import streamlit as st
 
@@ -11,6 +10,7 @@ from src.pipeline import (
     TARGET,
     build_pipeline,
     load_dataset,
+    load_saved_model,
     production_band,
 )
 
@@ -321,9 +321,10 @@ def load_reference_data():
 
 @st.cache_resource
 def load_model():
-    """Use the saved model, or train one on first run (takes a few seconds)."""
-    if MODEL_PATH.exists():
-        return joblib.load(MODEL_PATH)
+    """Use the saved model, or train one if it is missing or unusable (takes a few seconds)."""
+    saved = load_saved_model(MODEL_PATH)
+    if saved is not None:
+        return saved
     df = load_reference_data()
     return build_pipeline().fit(df[FEATURES], df[TARGET])
 

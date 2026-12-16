@@ -57,14 +57,14 @@ python -m src.train          # trains, prints metrics, saves model/model.joblib
 streamlit run app.py         # opens the app at http://localhost:8501
 ```
 
-The app trains a model on first launch if `model/model.joblib` is missing, so `streamlit run app.py` works on its own.
+The app trains a model on first launch if `model/model.joblib` is missing, or was saved by a different scikit-learn version, so `streamlit run app.py` works on its own.
 
 Other commands:
 
 ```bash
 python -m src.evaluate       # hold-out metrics and plots in reports/
 python -m src.predict --state Jharkhand --owner CCL --mine-type OC --lat 23.7 --lon 85.6
-python -m pytest -q          # 15 tests, including headless runs of the Streamlit app
+python -m pytest -q          # 17 tests, including headless runs of the Streamlit app
 ```
 
 ## Project structure
