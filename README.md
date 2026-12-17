@@ -64,7 +64,7 @@ Other commands:
 ```bash
 python -m src.evaluate       # hold-out metrics and plots in reports/
 python -m src.predict --state Jharkhand --owner CCL --mine-type OC --lat 23.7 --lon 85.6
-python -m pytest -q          # 17 tests, including headless runs of the Streamlit app
+python -m pytest -q          # 18 tests, including headless runs of the Streamlit app
 ```
 
 ## Project structure
@@ -77,7 +77,7 @@ CoalSight-AI/
 │   ├── train.py            Cross-validation, hold-out metrics, saves model
 │   ├── evaluate.py         Plots: actual vs predicted, residuals
 │   └── predict.py          Command-line prediction
-├── tests/                  Pipeline, CLI and app tests (pytest)
+├── tests/                  Pipeline, CLI, evaluation and app tests (pytest)
 ├── data/                   Coal mines and state reserves CSVs
 ├── screenshots/            App screenshot used in this README
 └── .github/workflows/      CI: tests and training on Python 3.11 and 3.12
