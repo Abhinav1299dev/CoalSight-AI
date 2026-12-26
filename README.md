@@ -20,9 +20,9 @@ Estimates a mine's annual coal or lignite output (million tonnes) from its state
 | Hold-out R² | 0.39 | 0 |
 | Hold-out R² on log scale | 0.47 | |
 | Cross-validated R² | 0.27 ± 0.18 | |
-| Cross-validated MAE | 1.32 MT | |
+| Cross-validated MAE | **1.32 MT** | 1.60 MT |
 
-The model cuts the average error by **about 29%** against always predicting the median. R² is modest: location and operator explain only part of why one mine produces 0.01 MT and another 45 MT. Capacity, mine age and reserves are not in the public dataset, and those are what would move the score most.
+Across the five folds, the average error is **about 17% lower** than always predicting the median. It varies a lot by fold, from 5% to 29%, and the hold-out split above is at the top of that range. R² is modest: location and operator explain only part of why one mine produces 0.01 MT and another 45 MT. Capacity, mine age and reserves are not in the public dataset, and those are what would move the score most.
 
 ## How it works
 
